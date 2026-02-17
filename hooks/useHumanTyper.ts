@@ -24,6 +24,17 @@ export const useHumanTyper = (config: TypingConfig) => {
     timeoutRef.current = setTimeout(resolve, ms);
   });
 
+  // Helper to send keys to Electron (Macro)
+  const sendMacroKey = (keyOrChar: string, isSpecialKey: boolean = false) => {
+    if (window.electronAPI) {
+      if (isSpecialKey) {
+        window.electronAPI.pressKey(keyOrChar);
+      } else {
+        window.electronAPI.typeChar(keyOrChar);
+      }
+    }
+  };
+
   const getAdjacentChar = (char: string): string => {
     const lowerChar = char.toLowerCase();
     const neighbors = KEYBOARD_ADJACENCY[lowerChar];
@@ -120,6 +131,8 @@ export const useHumanTyper = (config: TypingConfig) => {
          
          currentOutput += targetChar;
          setOutput(currentOutput);
+         sendMacroKey('enter', true);
+
          currentIndex++;
          await wait(config.baseSpeed * 2); // Pause after Enter
          if (!isCancelledRef.current) timeoutRef.current = setTimeout(typeLoop, 0);
@@ -141,11 +154,13 @@ export const useHumanTyper = (config: TypingConfig) => {
           // Type next char first
           currentOutput += nextChar;
           setOutput(currentOutput);
+          sendMacroKey(nextChar);
           await wait(calculateDynamicDelay(config, false));
           
           // Type target char second
           currentOutput += targetChar;
           setOutput(currentOutput);
+          sendMacroKey(targetChar);
           
           // Realization pause
           await wait(config.correctionDelay * randomRange(0.8, 1.3));
@@ -153,14 +168,17 @@ export const useHumanTyper = (config: TypingConfig) => {
           // Backspace x2
           currentOutput = currentOutput.slice(0, -1);
           setOutput(currentOutput);
+          sendMacroKey('backspace', true);
           await wait(config.baseSpeed * 0.6);
           currentOutput = currentOutput.slice(0, -1);
           setOutput(currentOutput);
+          sendMacroKey('backspace', true);
           await wait(config.baseSpeed * 0.6);
           
           // Correct: Type target
           currentOutput += targetChar;
           setOutput(currentOutput);
+          sendMacroKey(targetChar);
           
           // Loop continues naturally to next char (which we already peeked at, but logic handles index)
         } 
@@ -168,9 +186,11 @@ export const useHumanTyper = (config: TypingConfig) => {
         else if (errorTypeRoll < 0.5) {
           currentOutput += targetChar;
           setOutput(currentOutput);
+          sendMacroKey(targetChar);
           await wait(50); // Fast double tap
           currentOutput += targetChar;
           setOutput(currentOutput);
+          sendMacroKey(targetChar);
           
           // Realize
           await wait(config.correctionDelay * randomRange(0.8, 1.2));
@@ -178,12 +198,14 @@ export const useHumanTyper = (config: TypingConfig) => {
           // Backspace x1
           currentOutput = currentOutput.slice(0, -1);
           setOutput(currentOutput);
+          sendMacroKey('backspace', true);
         }
         // 3. Omission (skipping char, typing next, then fixing) - 20% chance if next char exists
         else if (errorTypeRoll < 0.7 && nextChar && nextChar !== '\n') {
            // Skip current, type next
            currentOutput += nextChar;
            setOutput(currentOutput);
+           sendMacroKey(nextChar);
            
            // Realize
            await wait(config.correctionDelay * randomRange(1.0, 1.5));
@@ -191,32 +213,38 @@ export const useHumanTyper = (config: TypingConfig) => {
            // Backspace
            currentOutput = currentOutput.slice(0, -1);
            setOutput(currentOutput);
+           sendMacroKey('backspace', true);
            await wait(config.baseSpeed * 0.6);
            
-           // Type missed char
+           // Type missed char (Target)
            currentOutput += targetChar;
            setOutput(currentOutput);
+           sendMacroKey(targetChar);
         }
         // 4. Substitution (Standard Typo) - Remaining chance
         else {
           const wrongChar = getAdjacentChar(targetChar);
           currentOutput += wrongChar;
           setOutput(currentOutput);
+          sendMacroKey(wrongChar);
           
           await wait(calculateDynamicDelay(config, false));
           await wait(config.correctionDelay * randomRange(0.8, 1.5)); // Realize
           
           currentOutput = currentOutput.slice(0, -1);
           setOutput(currentOutput);
+          sendMacroKey('backspace', true);
           await wait(config.baseSpeed * 0.5); // Backspace
           
           currentOutput += targetChar;
           setOutput(currentOutput);
+          sendMacroKey(targetChar);
         }
       } else {
         // Normal Typing
         currentOutput += targetChar;
         setOutput(currentOutput);
+        sendMacroKey(targetChar);
       }
 
       currentIndex++;
@@ -238,6 +266,7 @@ export const useHumanTyper = (config: TypingConfig) => {
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      // Hotkey listener for Ctrl+Alt+P
       if (e.ctrlKey && e.altKey && (e.key === 'p' || e.key === 'P')) {
         e.preventDefault();
         if (pendingTextRef.current) startTyping(pendingTextRef.current);

@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect, useRef } from 'react';
-import { Play, Square, RefreshCcw, Settings2, Keyboard, Command, Eye, EyeOff, Languages } from 'lucide-react';
+import { Play, Square, RefreshCcw, Settings2, Keyboard, Command, Eye, EyeOff } from 'lucide-react';
 import { PRESETS, DEFAULT_TEXT_EN, DEFAULT_TEXT_ES, TRANSLATIONS } from '../constants';
 import { TypingConfig, TypingState, Language } from '../types';
 
@@ -30,21 +30,31 @@ export const Controls: React.FC<ControlsProps> = ({
   const [selectedPreset, setSelectedPreset] = useState<keyof typeof PRESETS | null>('FAST');
   const [customConfig, setCustomConfig] = useState<TypingConfig>(PRESETS.FAST);
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [countdown, setCountdown] = useState<number | null>(null);
   
   // Ref to track previous language to detect changes
   const prevLanguageRef = useRef<Language>(language);
 
   const t = TRANSLATIONS[language];
 
+  // Global Shortcut Listener
+  useEffect(() => {
+    if (window.electronAPI) {
+      // Setup listener
+      const cleanup = window.electronAPI.onTriggerMacro(() => {
+        // Start immediately if triggered by shortcut (User is likely already in the target window)
+        // Or we can add a very short delay like 1s
+        handleStartSequence(1); 
+      });
+      return cleanup;
+    }
+  }, [textInput, customConfig]); // Re-bind if text/config changes so we have latest state
+
   // Handle Text Translation Logic
   useEffect(() => {
     const prevLang = prevLanguageRef.current;
     
     if (prevLang !== language) {
-      // Logic: If the text currently equals the DEFAULT of the previous language,
-      // switch it to the DEFAULT of the new language.
-      // Otherwise, the user modified it, so leave it alone.
-      
       const currentIsDefaultEn = textInput.trim() === DEFAULT_TEXT_EN.trim();
       const currentIsDefaultEs = textInput.trim() === DEFAULT_TEXT_ES.trim();
 
@@ -64,9 +74,26 @@ export const Controls: React.FC<ControlsProps> = ({
     setCustomConfig(PRESETS[preset]);
   };
 
-  const handleStart = () => {
+  const handleStartSequence = (seconds: number) => {
     if (!textInput.trim()) return;
-    onStart(textInput, customConfig);
+    setCountdown(seconds);
+    
+    let currentCount = seconds;
+    const timer = setInterval(() => {
+      currentCount--;
+      if (currentCount <= 0) {
+        clearInterval(timer);
+        setCountdown(null);
+        onStart(textInput, customConfig);
+      } else {
+        setCountdown(currentCount);
+      }
+    }, 1000);
+  };
+
+  const handleManualStart = () => {
+    // 5 second delay for manual start to allow window switching
+    handleStartSequence(5);
   };
 
   const handleConfigChange = (key: keyof TypingConfig, value: number) => {
@@ -76,6 +103,7 @@ export const Controls: React.FC<ControlsProps> = ({
   };
 
   const isTyping = status === TypingState.TYPING;
+  const isCountingDown = countdown !== null;
 
   // Estimate errors per 5 sentences (assuming ~80 chars/sentence -> 400 chars)
   const errorsPer5Sentences = (customConfig.errorRate * 400).toFixed(1);
@@ -122,7 +150,7 @@ export const Controls: React.FC<ControlsProps> = ({
           placeholder={t.placeholder}
           value={textInput}
           onChange={(e) => setTextInput(e.target.value)}
-          disabled={isTyping}
+          disabled={isTyping || isCountingDown}
         />
       </div>
 
@@ -139,7 +167,7 @@ export const Controls: React.FC<ControlsProps> = ({
                   ? 'bg-primary/20 border-primary text-primary shadow-[0_0_10px_rgba(59,130,246,0.3)]' 
                   : 'bg-background border-slate-700 text-slate-400 hover:border-slate-500'
               }`}
-              disabled={isTyping}
+              disabled={isTyping || isCountingDown}
             >
               {/* Use translation for preset name */}
               {t.presetNames[preset] || preset} 
@@ -172,7 +200,7 @@ export const Controls: React.FC<ControlsProps> = ({
               value={customConfig.baseSpeed}
               onChange={(e) => handleConfigChange('baseSpeed', Number(e.target.value))}
               className="w-full accent-primary h-1 bg-slate-700 rounded-lg appearance-none cursor-pointer"
-              disabled={isTyping}
+              disabled={isTyping || isCountingDown}
             />
           </div>
           <div>
@@ -185,7 +213,7 @@ export const Controls: React.FC<ControlsProps> = ({
               value={customConfig.speedVariance}
               onChange={(e) => handleConfigChange('speedVariance', Number(e.target.value))}
               className="w-full accent-primary h-1 bg-slate-700 rounded-lg appearance-none cursor-pointer"
-              disabled={isTyping}
+              disabled={isTyping || isCountingDown}
             />
           </div>
           <div>
@@ -201,7 +229,7 @@ export const Controls: React.FC<ControlsProps> = ({
               value={customConfig.errorRate}
               onChange={(e) => handleConfigChange('errorRate', Number(e.target.value))}
               className="w-full accent-primary h-1 bg-slate-700 rounded-lg appearance-none cursor-pointer"
-              disabled={isTyping}
+              disabled={isTyping || isCountingDown}
             />
           </div>
         </div>
@@ -219,7 +247,16 @@ export const Controls: React.FC<ControlsProps> = ({
       </div>
 
       {/* Action Buttons */}
-      <div className="mt-auto grid grid-cols-2 gap-3">
+      <div className="mt-auto grid grid-cols-2 gap-3 relative">
+        {/* Countdown Overlay */}
+        {isCountingDown && (
+          <div className="absolute inset-0 bg-slate-900/90 z-20 rounded-lg flex flex-col items-center justify-center text-center p-2 animate-in fade-in duration-200">
+            <span className="text-3xl font-bold text-white mb-1">{countdown}</span>
+            <span className="text-xs text-slate-300">{t.startingIn}</span>
+            <span className="text-[10px] text-primary mt-1 font-bold uppercase">{t.clickTarget}</span>
+          </div>
+        )}
+
         {isTyping ? (
           <button
             onClick={onStop}
@@ -229,15 +266,16 @@ export const Controls: React.FC<ControlsProps> = ({
           </button>
         ) : (
           <button
-            onClick={handleStart}
-            className="col-span-2 flex items-center justify-center gap-2 bg-primary hover:bg-blue-600 text-white py-3 rounded-lg font-medium transition-all shadow-lg shadow-blue-900/20"
+            onClick={handleManualStart}
+            disabled={isCountingDown}
+            className="col-span-2 flex items-center justify-center gap-2 bg-primary hover:bg-blue-600 text-white py-3 rounded-lg font-medium transition-all shadow-lg shadow-blue-900/20 disabled:opacity-50"
           >
             <Play className="w-4 h-4 fill-current" /> {t.simulate}
           </button>
         )}
         <button
           onClick={onReset}
-          disabled={isTyping}
+          disabled={isTyping || isCountingDown}
           className="col-span-2 flex items-center justify-center gap-2 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2 rounded-lg text-sm transition-all disabled:opacity-50"
         >
           <RefreshCcw className="w-3 h-3" /> {t.reset}

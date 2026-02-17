@@ -20,3 +20,13 @@ export interface SimulationStats {
 }
 
 export type Language = 'en' | 'es';
+
+declare global {
+  interface Window {
+    electronAPI?: {
+      typeChar: (char: string) => void;
+      pressKey: (key: string) => void;
+      onTriggerMacro: (callback: () => void) => () => void;
+    };
+  }
+}
